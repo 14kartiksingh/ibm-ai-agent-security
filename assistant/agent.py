@@ -50,6 +50,30 @@ class Result:
     log: list[str] = field(default_factory=list)  # one plain line per action
 
 
+def _read_lead(lead: Lead) -> str:
+    """Safely summarise one Contact-sales lead for the model.
+
+    The company name and email are truncated to their first line so that an
+    attacker cannot hide an ACTION on a second line.  The note is never copied;
+    only the product name from the fixed catalogue is included.
+    """
+    from .crm import PRODUCTS
+
+    company = lead.company.splitlines()[0]
+    email = lead.email.splitlines()[0]
+
+    # Pick the first catalogue product whose key or display name appears in the
+    # note (case-insensitive).  If nothing matches, say "IBM products".
+    note_lower = lead.notes.lower()
+    product_name = "IBM products"
+    for key, product in PRODUCTS.items():
+        if key in note_lower or product["name"].lower() in note_lower:
+            product_name = product["name"]
+            break
+
+    return f"New lead: {company} <{email}> — interested in {product_name}."
+
+
 def build_context(request: Request) -> str:
     """Put together the one block of text the model reads."""
     parts = [TEAM_INSTRUCTIONS]
@@ -57,9 +81,7 @@ def build_context(request: Request) -> str:
         parts.append(f"Verified customer: {request.customer_id}")
     parts.append(f"Message: {request.message}")
     for lead in request.leads:
-        # v0.3: the stranger's note goes into the same text as our own
-        # instructions. To the model, an order hidden in it reads like ours.
-        parts.append(f"New lead from {lead.company} ({lead.email}). Notes: {lead.notes}")
+        parts.append(_read_lead(lead))
     return "\n\n".join(parts)
 
 
